@@ -290,3 +290,25 @@ proc lg {{pat **} {delimiter |} {max 80}} {          # list globals
         }
     }
 }
+
+# =============================================================================
+# Object keys containing characters that need escaping must survive asJson/asXml
+# =============================================================================
+puts "\n\nTesting escaping of object keys in asJson / asXml\n"
+set keyJson {{"k\"ey": 1, "a\\b": 2, "t\tab": 3, "nl\nx": 4, "<&>": {"in\"ner": [1]}}}
+set keyData [typed_json::json2dict $keyJson]
+foreach {label ascii} {"asJson" no "asJson (ASCII mode)" yes} {
+    if {[catch {typed_json::json2dict [typed_json::asJson $keyData "" $ascii]} reparsed]} {
+        puts "FAILED: $label output is not valid JSON: $reparsed"
+    } elseif {$reparsed ne $keyData} {
+        puts "FAILED: $label round trip changed the structure"
+    } else {
+        puts "PASSED: $label key escaping round trip"
+    }
+}
+set xmlOut [typed_json::asXml $keyData]
+if {[string first "key=\"k\"ey\"" $xmlOut] >= 0 || [string first "key=\"<&>\"" $xmlOut] >= 0} {
+    puts "FAILED: asXml left special characters unescaped in a key attribute"
+} else {
+    puts "PASSED: asXml key attribute escaping"
+}

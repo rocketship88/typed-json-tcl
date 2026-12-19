@@ -897,7 +897,11 @@ proc flask {regextokens data {flush yes} {debug no} {indent 3}} {
             "OBJECT" {
                 set xml "$indent<object>\n"
                 dict for {key typedValue} $rootData {
-                    append xml "$indent  <item key=\"$key\">\n"
+                    # Escape the key for use inside an XML attribute (reuse the STRING escaping,
+                    # strip the <string></string> wrapper, and always escape control characters)
+                    set xmlKey [string range [asXml [list STRING $key] "" $ascii] 8 end-9]
+                    set xmlKey [string map {"\n" "&#xA;" "\r" "&#xD;" "\t" "&#x9;"} $xmlKey]
+                    append xml "$indent  <item key=\"$xmlKey\">\n"
                     append xml [asXml $typedValue "$indent    " $ascii]
                     append xml "\n$indent  </item>\n"
                 }
@@ -972,7 +976,8 @@ proc flask {regextokens data {flush yes} {debug no} {indent 3}} {
                 set first true
                 dict for {key typedValue} $rootData {
                     if {!$first} {append json ",\n"} else {set first false}
-                    append json "$indent  \"$key\": "
+                    # Keys must be escaped exactly like string values (quotes, backslashes, control chars)
+                    append json "$indent  [asJson [list STRING $key] "" $ascii]: "
                     append json [string trimleft [asJson $typedValue "$indent  " $ascii] " "]
                 }
                 append json "\n$indent\}"

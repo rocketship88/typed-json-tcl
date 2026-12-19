@@ -8,8 +8,9 @@ For more information and examples, see the [typed-json wiki manual](https://wiki
 
 - **The repository is now module based.** The parsers and utilities were reorganized from files that you `source` into standard Tcl modules (`.tm` files) that you load with `package require` (`typed_json::dict`, `typed_json::list` and `typed_json::util`).
 - The tests that were embedded at the bottom of the parser files are now separate test files (`test_*.tcl`), and `run_tests.tcl` runs them all. See [Repository Layout](#repository-layout).
-- The old `jsonparser.tcl`, `jsonparser-list.tcl`, `jsonutilities.tcl`, `test_utility1.tcl` and `test_utility2.tcl` files are gone. The parser and utility code and the tests are otherwise unchanged.
+- The old `jsonparser.tcl`, `jsonparser-list.tcl`, `jsonutilities.tcl`, `test_utility1.tcl` and `test_utility2.tcl` files are gone. The parser and utility code and the tests are otherwise unchanged, apart from the fix below.
 - The dict and list parsers cannot be loaded into the same interpreter, and the utility module requires the dict parser.
+- **Bug fix:** `asJson` and `asXml` now escape object keys. Previously a key containing a quote, backslash or control character produced invalid JSON (or an invalid XML attribute). In ASCII mode non-ASCII keys are now escaped the same way as values.
 
 ## Features
 
