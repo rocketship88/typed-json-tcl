@@ -1,6 +1,15 @@
 # typed-json - Pure Tcl JSON Parser with Type Preservation
 
-A pure Tcl JSON parser that preserves complete type information, similar to tDOM's `-json` option but without requiring binary extensions. Includes two implementations optimized for different use cases.
+A pure Tcl JSON parser that preserves complete type information, similar to tDOM's `-json` option but without requiring binary extensions. Packaged as Tcl modules (`.tm` files), with two interchangeable parser implementations optimized for different use cases, plus an optional utility module.
+
+For more information and examples, see the [typed-json wiki manual](https://wiki.tcl-lang.org/page/typed%2Djson) (linked under "See Also" at the bottom of this file). Wiki examples may still show the older approach of loading the code with `source`; with this layout, use `package require` as described below.
+
+## What's New
+
+- **The repository is now module based.** The parsers and utilities were reorganized from files that you `source` into standard Tcl modules (`.tm` files) that you load with `package require` (`typed_json::dict`, `typed_json::list` and `typed_json::util`).
+- The tests that were embedded at the bottom of the parser files are now separate test files (`test_*.tcl`), and `run_tests.tcl` runs them all. See [Repository Layout](#repository-layout).
+- The old `jsonparser.tcl`, `jsonparser-list.tcl`, `jsonutilities.tcl`, `test_utility1.tcl` and `test_utility2.tcl` files are gone. The parser and utility code and the tests are otherwise unchanged.
+- The dict and list parsers cannot be loaded into the same interpreter, and the utility module requires the dict parser.
 
 ## Features
 
@@ -14,34 +23,59 @@ A pure Tcl JSON parser that preserves complete type information, similar to tDOM
 
 ## Two Implementations
 
-### jsonparser.tcl (Dict-based)
+### `typed_json::dict` (Dict-based) - `modules/typed_json/dict-1.0.tm`
 - Uses Tcl's `dict` for objects - efficient O(1) key lookups
 - "Last wins" behavior for duplicate keys (standard JSON parser behavior)
 - Mixed dict/list operations (some shimmering between representations)
 - **Best for**: General JSON processing, APIs, performance-critical applications
 
-### jsonparser-list.tcl (List-based) 
+### `typed_json::list` (List-based) - `modules/typed_json/list-1.0.tm`
 - Uses pure list operations throughout - eliminates representation shimmering
 - Preserves duplicate keys in order (tDOM compatible)
 - O(n) key lookups for objects
 - **Best for**: tDOM compatibility, duplicate key preservation, maximum compatibility
 
-## Quick Start
+**Only one parser can be loaded in an interpreter at a time.** Both define the `::typed_json` namespace and the same commands, so loading the second one raises an error. Pick the one that matches your needs.
 
-### Running Standalone Tests
-```bash
-# Test the dict-based version
-tclsh jsonparser.tcl
+## Repository Layout
 
-# Test the list-based version  
-tclsh jsonparser-list.tcl
+```
+modules/typed_json/dict-1.0.tm   dict-based parser      (package typed_json::dict)
+modules/typed_json/list-1.0.tm   list-based parser      (package typed_json::list)
+modules/typed_json/util-1.0.tm   path based set/insert utilities (package typed_json::util)
+test_dict.tcl                    tests/demo for the dict parser
+test_list.tcl                    tests/demo for the list parser
+test_util_set.tcl                tests for setObjectByPath / setJsonObjectByPath
+test_util_insert.tcl             tests for insertIntoArrayAtPath / insertJsonIntoArrayAtPath
+run_tests.tcl                    runs all of the above, each in its own tclsh
 ```
 
+The `.tm` files follow the standard Tcl module naming (`name-version.tm`, with `::` in the package name mapped to a directory), so they can be found with `::tcl::tm::path add`.
+
+## Quick Start
+
+### Running the Tests
+Unzip everything into one directory, then run any test file with `tclsh`. Each test file uses `info script` to find the `modules` directory next to it, so it works from any current directory:
+```bash
+tclsh test_dict.tcl            # dict-based parser
+tclsh test_list.tcl            # list-based parser
+tclsh test_util_set.tcl        # utilities: set by path
+tclsh test_util_insert.tcl     # utilities: insert into arrays
+tclsh run_tests.tcl            # all of the above
+```
+The tests print their results for inspection; the cases that are expected to fail print `Error (expected): ...`. `run_tests.tcl` only checks that each file runs to completion without an uncaught error.
+
+Why two utility test files? They cover two different groups of utility functions: `test_util_set.tcl` (modify values by path, with validation and error cases, plus a timing loop) and `test_util_insert.tcl` (insert into arrays at an index such as `0`, `end` or `end-1`, plus the JSON-text variants).
+
 ### Using as a Library
+Add the directory that contains `modules` to the Tcl module path, then `package require`:
 ```tcl
-# Skip built-in tests when sourcing (or simply edit out the test code at the bottom of the file)
-set no_tests 1
-source jsonparser.tcl
+# Directory where you unzipped the files (adjust as needed)
+::tcl::tm::path add /path/to/modules
+# or relative to your script:
+# ::tcl::tm::path add [file join [file dirname [file normalize [info script]]] modules]
+
+package require typed_json::dict      ;# or: package require typed_json::list
 
 # Parse JSON with type information preserved
 set data [typed_json::json2dict {{"name": "Alice", "age": 30}}]
@@ -52,8 +86,7 @@ puts $data
 puts [typed_json::getValue [typed_json::getPath $data "name"]]
 # Output: Alice
 ```
-
-
+You can also set the `TCL8_6_TM_PATH` (or `TCL9_0_TM_PATH`) environment variable instead of calling `tm::path add`, or copy the `modules` directory into one of the directories that `::tcl::tm::path list` shows.
 
 ## API Reference
 
@@ -137,13 +170,13 @@ foreach str $strings {
 
 ### Duplicate Key Handling
 
-**Dict-based version (jsonparser.tcl):**
+**Dict-based version (`typed_json::dict`):**
 ```tcl
 set result [typed_json::json2dict {{"a":"first", "a":"second"}}]
 # Result: OBJECT {a {STRING second}}  # Last wins
 ```
 
-**List-based version (jsonparser-list.tcl):**
+**List-based version (`typed_json::list`):**
 ```tcl
 set result [typed_json::json2dict {{"a":"first", "a":"second"}}] 
 # Result: OBJECT {a {STRING first} a {STRING second}}  # Both preserved
@@ -157,36 +190,34 @@ set result [typed_json::convertEscapes "Hello\nWorld\t\"test\""]
 
 # Unicode (including emoji with surrogate pairs in Tcl 9.0+)
 set result [typed_json::json2dict {{"emoji": "Smile\uD83D\uDE00face"}}]
+# Tcl 8.6 cannot represent characters above U+FFFF: this call raises an error there.
+# Adding "-surrogate attempt" avoids the error, but the emoji is not preserved (it comes back as "?").
 ```
 ## JSON Utilities (Optional)
 
-The `jsonutilities.tcl` file provides path-based manipulation functions that work with the **dict-based parser only**. These utilities use dot notation  for path navigation (e.g., "server.host.primary"). The utilities also have lower level versions that use typed-json dicts/lists structures. The path versions simply parse the paths and then call the typed-json functions.
+The `typed_json::util` module (`modules/typed_json/util-1.0.tm`) provides path-based manipulation functions that work with the **dict-based parser only**. It does `package require typed_json::dict` itself, so it cannot be combined with the list parser (loading it after `typed_json::list` raises an error). These utilities use dot notation for path navigation (e.g., "server.host.primary"). They also have lower level versions that use typed-json dicts/lists structures. The path versions simply parse the paths and then call the typed-json functions. These functions are specific to this implementation; tDOM has no equivalents.
 
 ### Key Functions
-- **`setObjectByPath`** - Modify existing object values via path notation and typed-json dict
+- **`setObjectByPath`** - Modify existing object values via path notation and typed-json dict (an empty new value deletes the key)
 - **`setJsonObjectByPath`** - Same but using JSON text
 - **`insertIntoArrayAtPath`** - Insert values into arrays at specific indices via path and typed-json dict 
 - **`insertJsonIntoArrayAtPath`** - Same but using JSON text
+- **`validateTypedJson`**, **`validateTclIndex`** - Helpers used by the above
+
+All of these live in the `typed_json` namespace and are exported, so `namespace import typed_json::*` makes them available unqualified.
 
 ### Path Delimiter Configuration
 The default path delimiter is `"."`. To change it to a different single character (single only - uses split to parse):
 ```tcl
-namespace eval typed_json {set delimiter "/"}
+set typed_json::delimiter "/"
 # Now use paths like "server/host/primary"
 ```
 
-### Usage Options
-You can use the utilities in several ways:
-- **Source the file**: `source jsonutilities.tcl`
-- **Copy functions into your code** for customization
-- **Append to your local copy** of `jsonparser.tcl` (if creating a module)
-
 ### Example Usage
 ```tcl
-# Load both parser and utilities
-set no_tests 1
-source jsonparser.tcl
-source jsonutilities.tcl
+# Load parser and utilities
+package require typed_json::dict
+package require typed_json::util
 
 # Parse and modify JSON
 set config [typed_json::json2dict $jsonString]
@@ -212,7 +243,7 @@ For applications requiring high-performance JSON processing, complex document ma
 
 ## Requirements
 
-- Tcl 8.6+ (Tcl 9.0+ recommended for full Unicode support)
+- Tcl 8.6+ (Tcl 9.0+ recommended for full Unicode support). Tested with Tcl 8.6.14, 9.0.2 and 9.1.
 - No external dependencies
 
 ## JSON Specification Compliance
